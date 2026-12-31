@@ -115,7 +115,7 @@ function ProjectView({ projects, endpoints, request, refresh, busy, setBusy, set
     const form = new FormData(event.currentTarget)
     const body = { name: form.get('name'), baseUrl: form.get('baseUrl'), description: form.get('description'), expectedStatus: Number(form.get('expectedStatus')), active: form.get('active') === 'true' }
     try {
-      await request(projectToEdit ? `/projects/${projectToEdit._id}` : '/projects', { method: projectToEdit ? 'PATCH' : 'POST', body: JSON.stringify(body) })
+      await request(projectToEdit?._id ? `/projects/${projectToEdit._id}` : '/projects', { method: projectToEdit?._id ? 'PATCH' : 'POST', body: JSON.stringify(body) })
       setProjectToEdit(null); await refresh()
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save project') }
     finally { setBusy(false) }

@@ -200,4 +200,11 @@ Railway provides `PORT` to the service. The backend reads that variable and fall
 
 ## Screenshots
 
-No genuine application screenshots are included yet. The available environment could not access the production frontend with a browser or capture an actual rendered application, so no screenshot files or image placeholders were added. Add screenshots captured from the running application to a documentation folder and link them here when they are available.
+Screenshots below were captured from the locally running frontend in a real browser. Dashboard screenshots use an in-memory UI test fixture; they contain no production or user data.
+
+| View | Screenshot |
+| --- | --- |
+| Dashboard, desktop | ![API Sentinel dashboard at desktop size](docs/screenshots/dashboard-desktop.png) |
+| Login | ![API Sentinel login page](docs/screenshots/login-desktop.png) |
+| Registration | ![API Sentinel registration page](docs/screenshots/registration-desktop.png) |
+| Dashboard, mobile | ![API Sentinel dashboard at mobile size](docs/screenshots/dashboard-mobile.png) |
