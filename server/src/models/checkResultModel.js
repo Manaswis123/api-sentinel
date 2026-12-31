@@ -27,6 +27,10 @@ const checkResultSchema = new mongoose.Schema(
             type: [String],
             default: [],
         },
+        error: {
+            type: String,
+            default: null,
+        },
         responseTimeMs: {
             type: Number,
         },

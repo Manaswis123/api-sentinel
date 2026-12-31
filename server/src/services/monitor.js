@@ -15,6 +15,7 @@ async function checkEndpoint(endpoint) {
     const started = Date.now();
     let status = 0;
     let success = false;
+    let errorMessage = null;
     try {
         const headers = endpoint.headers instanceof Map ? Object.fromEntries(endpoint.headers) : (endpoint.headers || {});
         const response = await fetch(url, { method: endpoint.method, headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), redirect: "follow" });
@@ -23,10 +24,11 @@ async function checkEndpoint(endpoint) {
         await response.body?.cancel();
     } catch (error) {
         status = 0;
+        errorMessage = error instanceof Error ? error.message : "Endpoint request failed";
     }
     const latency = Date.now() - started;
     const { anomaly, reasons } = detectAnomaly({ status, latency, expectedStatus: project.expectedStatus });
-    return CheckResult.create({ endpoint: endpoint._id, status, latency, responseTimeMs: latency, success, anomaly, anomalyReasons: reasons, checkedAt: new Date() });
+    return CheckResult.create({ endpoint: endpoint._id, status, latency, responseTimeMs: latency, success, error: errorMessage, anomaly, anomalyReasons: reasons, checkedAt: new Date() });
 }
 
 async function checkAllEndpoints() {

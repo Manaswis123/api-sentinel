@@ -8,6 +8,7 @@ const morgan = require("morgan");
 const rateLimit = require("express-rate-limit");
 const authRoutes = require("./routes/auth");
 const projectRoutes = require("./routes/projects");
+const checkRoutes = require("./routes/checks");
 const { startMonitor } = require("./services/monitor");
 
 dotenv.config();
@@ -37,6 +38,7 @@ const limiter = rateLimit({
 app.use("/api", limiter);
 app.use("/api/auth", authRoutes);
 app.use("/api/projects", projectRoutes);
+app.use("/api/checks", checkRoutes);
 
 // Root endpoint
 app.get("/", (req, res) => {
@@ -70,11 +72,12 @@ app.use((req, res) => {
 
 // Global error handler
 app.use((err, req, res, next) => {
-    console.error(err.stack);
-
-    res.status(500).json({
+    if (res.headersSent) return next(err);
+    const status = Number.isInteger(err.status) && err.status >= 400 && err.status < 600 ? err.status : 500;
+    if (status >= 500) console.error(err.stack);
+    return res.status(status).json({
         success: false,
-        message: "Internal server error"
+        message: status === 500 ? "Internal server error" : err.message
     });
 });
 
