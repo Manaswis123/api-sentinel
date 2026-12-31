@@ -95,7 +95,7 @@ async function startServer() {
         console.log("MongoDB connected successfully");
         if (!process.env.JWT_SECRET) throw new Error("JWT_SECRET is missing from .env");
 
-        app.listen(PORT, () => {
+        app.listen(PORT, "0.0.0.0", () => {
             console.log(`API Sentinel running on port ${PORT}`);
             startMonitor();
         });
