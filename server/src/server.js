@@ -1,42 +1,82 @@
-
 const express = require("express");
 const mongoose = require("mongoose");
 const dotenv = require("dotenv");
 const cors = require("cors");
 const helmet = require("helmet");
 const morgan = require("morgan");
-const rateLimit = require("express-rate-limit");
+const { rateLimit } = require("express-rate-limit");
 const authRoutes = require("./routes/auth");
 const projectRoutes = require("./routes/projects");
 const checkRoutes = require("./routes/checks");
-const { startMonitor } = require("./services/monitor");
+const { startMonitor, stopMonitor } = require("./services/monitor");
 
 dotenv.config();
 
+function normalizeOrigin(value) {
+    return String(value || "").trim().replace(/\/+$/, "");
+}
+
+function parseAllowedOrigins(rawClientUrl) {
+    const source = rawClientUrl || "http://localhost:5173";
+    return source
+        .split(",")
+        .map(normalizeOrigin)
+        .filter(Boolean);
+}
+
+function isOriginAllowed(origin, allowedOrigins) {
+    if (!origin) return true;
+    return allowedOrigins.includes(normalizeOrigin(origin));
+}
+
+const allowedOrigins = parseAllowedOrigins(process.env.CLIENT_URL);
 const app = express();
+
+// Trust a single reverse proxy hop (Render) so rate limiting uses the real client IP
+app.set("trust proxy", 1);
 
 // Security and middleware
 app.use(helmet());
 app.use(cors({
-    origin: process.env.CLIENT_URL || "http://localhost:5173"
+    origin(origin, callback) {
+        if (isOriginAllowed(origin, allowedOrigins)) {
+            return callback(null, true);
+        }
+        const err = new Error("Not allowed by CORS");
+        err.status = 403;
+        return callback(err);
+    }
 }));
 app.use(express.json({ limit: "10kb" }));
-app.use(morgan("dev"));
+app.use(morgan(process.env.NODE_ENV === "production" ? "combined" : "dev"));
 
-// Rate limiting
-const limiter = rateLimit({
+// Strict limiter for authentication routes to deter brute-force attempts
+const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    limit: 100,
+    limit: 20,
     standardHeaders: "draft-8",
     legacyHeaders: false,
+    message: {
+        success: false,
+        message: "Too many authentication attempts. Try again later."
+    }
+});
+
+// General API limiter sized to accommodate active dashboard polling
+const apiLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 300,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    skip: (req) => req.path === "/health" || req.path === "/auth" || req.path.startsWith("/auth/"),
     message: {
         success: false,
         message: "Too many requests. Try again later."
     }
 });
 
-app.use("/api", limiter);
-app.use("/api/auth", authRoutes);
+app.use("/api", apiLimiter);
+app.use("/api/auth", authLimiter, authRoutes);
 app.use("/api/projects", projectRoutes);
 app.use("/api/checks", checkRoutes);
 
@@ -49,15 +89,14 @@ app.get("/", (req, res) => {
     });
 });
 
-// Health check endpoint
+// Health check endpoint (returns 503 when MongoDB is disconnected so Render detects unhealthy state)
 app.get("/api/health", (req, res) => {
-    res.status(200).json({
-        success: true,
+    const dbConnected = mongoose.connection.readyState === 1;
+    res.status(dbConnected ? 200 : 503).json({
+        success: dbConnected,
         application: "API Sentinel",
         server: "running",
-        database: mongoose.connection.readyState === 1
-            ? "connected"
-            : "disconnected",
+        database: dbConnected ? "connected" : "disconnected",
         timestamp: new Date().toISOString()
     });
 });
@@ -84,25 +123,63 @@ app.use((err, req, res, next) => {
 // Database and server startup
 const PORT = process.env.PORT || 5000;
 
+function registerShutdownHandlers(server) {
+    let shuttingDown = false;
+
+    const shutdown = (signal) => {
+        if (shuttingDown) return;
+        shuttingDown = true;
+        console.log(`Received ${signal}; shutting down gracefully...`);
+        stopMonitor();
+
+        const forceTimer = setTimeout(() => {
+            console.error("Graceful shutdown timed out; forcing exit");
+            process.exit(1);
+        }, 10_000);
+        forceTimer.unref?.();
+
+        server.close(async (closeError) => {
+            if (closeError) console.error("HTTP server close error:", closeError.message);
+            try {
+                await mongoose.connection.close();
+            } catch (dbError) {
+                console.error("MongoDB close error:", dbError.message);
+            }
+            clearTimeout(forceTimer);
+            process.exit(closeError ? 1 : 0);
+        });
+    };
+
+    process.once("SIGTERM", () => shutdown("SIGTERM"));
+    process.once("SIGINT", () => shutdown("SIGINT"));
+}
+
 async function startServer() {
     try {
         if (!process.env.MONGODB_URI) {
             throw new Error("MONGODB_URI is missing from .env");
         }
+        if (!process.env.JWT_SECRET) {
+            throw new Error("JWT_SECRET is missing from .env");
+        }
 
         await mongoose.connect(process.env.MONGODB_URI, { dbName: "api_sentinel" });
-
         console.log("MongoDB connected successfully");
-        if (!process.env.JWT_SECRET) throw new Error("JWT_SECRET is missing from .env");
 
-        app.listen(PORT, "0.0.0.0", () => {
+        const server = app.listen(PORT, "0.0.0.0", () => {
             console.log(`API Sentinel running on port ${PORT}`);
             startMonitor();
         });
+        registerShutdownHandlers(server);
+        return server;
     } catch (error) {
         console.error("Server startup failed:", error.message);
         process.exit(1);
     }
 }
 
-startServer();
+if (require.main === module) {
+    startServer();
+}
+
+module.exports = { app, startServer, parseAllowedOrigins, isOriginAllowed, normalizeOrigin };

@@ -17,3 +17,9 @@ test("slow response is recorded as an anomaly", () => {
     assert.equal(result.anomaly, true);
     assert.match(result.reasons[0], /Slow response/);
 });
+
+test("network failure preserves the error message in anomaly reasons", () => {
+    const result = detectAnomaly({ status: 0, latency: 25, error: "connection refused" });
+    assert.equal(result.anomaly, true);
+    assert.equal(result.reasons[0], "Request failed: connection refused");
+});

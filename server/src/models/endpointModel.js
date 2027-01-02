@@ -31,4 +31,7 @@ const endpointSchema = new mongoose.Schema(
     }
 );
 
+endpointSchema.index({ createdBy: 1 });
+endpointSchema.index({ project: 1, createdBy: 1 });
+
 module.exports = mongoose.model("Endpoint", endpointSchema);
